@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Utherverse Flipperkast</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background: #0d1021;
+      color: #eef2ff;
+      font-family: Arial, sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .cabinet {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      padding: 10px;
+      background: #171c36;
+      border: 3px solid #4f5d95;
+      border-radius: 12px;
+      box-shadow: 0 0 24px rgba(0, 0, 0, 0.65);
+    }
+    .hud {
+      width: 440px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 14px;
+      font-weight: bold;
+      padding: 4px 8px;
+      background: #0f1326;
+      border-radius: 6px;
+      border: 1px solid #334173;
+    }
+    canvas {
+      display: block;
+      background: radial-gradient(circle at 50% 25%, #1e2752 0%, #0e1329 75%);
+      border: 2px solid #6b7fd7;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .controls {
+      width: 440px;
+      display: flex;
+      gap: 8px;
+    }
+    button {
+      flex: 1;
+      padding: 9px 6px;
+      font-size: 13px;
+      font-weight: bold;
+      color: #ffffff;
+      background: #2b3a78;
+      border: 1px solid #758bfd;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    button:active {
+      background: #ff4d8d;
+      border-color: #ffb3cf;
+    }
+    button.launch {
+      background: #b8326a;
+      border-color: #ff85b3;
+    }
+    .hint {
+      font-size: 11px;
+      color: #aeb8e6;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="cabinet">
+    <div class="hud">
+      <span id="playerLabel">Speler</span>
+      <span>Score: <span id="score">0</span></span>
+      <span>Ballen: <span id="balls">3</span></span>
+    </div>
+    <canvas id="table" width="440" height="660"></canvas>
+    <div class="controls">
+      <button id="btnLeft" type="button">LINKS (Z)</button>
+      <button id="btnLaunch" class="launch" type="button">SCHIET (Enter)</button>
+      <button id="btnRight" type="button">RECHTS (M)</button>
+    </div>
+    <div class="hint">Klik links/rechts op het veld of gebruik Z / M / Enter</div>
+  </div>
+
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const member = params.get("membername");
+    if (member && !member.includes("[membername]")) {
+      document.getElementById("playerLabel").textContent = member;
+    }
+
+    const canvas = document.getElementById("table");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const ballsEl = document.getElementById("balls");
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const LANE_X = 392;
+    const GRAVITY = 0.24;
+    const MAX_SPEED = 14;
+    const SUBSTEPS = 6;
+
+    let score = 0;
+    let ballsLeft = 3;
+    let gameOver = false;
+    let leftPressed = false;
+    let rightPressed = false;
+
+    const ball = { x: 416, y: 590, vx: 0, vy: 0, r: 10, inLane: true };
+
+    const bumpers = [
+      { x: 145, y: 175, r: 28, pts: 100, color: "#ff4d8d", flash: 0 },
+      { x: 255, y: 175, r: 28, pts: 100, color: "#36d1dc", flash: 0 },
+      { x: 200, y: 265, r: 26, pts: 150, color: "#ffd166", flash: 0 },
+      { x: 115, y: 335, r: 20, pts: 75, color: "#80ed99", flash: 0 },
+      { x: 285, y: 335, r: 20, pts: 75, color: "#80ed99", flash: 0 }
+    ];
+
+    const walls = [
+      { x1: LANE_X, y1: 125, x2: LANE_X, y2: H },
+      { x1: 18, y1: 500, x2: 122, y2: 562 },
+      { x1: LANE_X, y1: 500, x2: 278, y2: 562 },
+      { x1: 350, y1: 18, x2: W - 12, y2: 78 }
+    ];
+
+    const leftFlipper = {
+      px: 122, py: 562, len: 68, r: 9,
+      rest: 0.42, active: -0.48, angle: 0.42, prevAngle: 0.42
+    };
+    const rightFlipper = {
+      px: 278, py: 562, len: 68, r: 9,
+      rest: Math.PI - 0.42, active: Math.PI + 0.48,
+      angle: Math.PI - 0.42, prevAngle: Math.PI - 0.42
+    };
+
+    function resetBall() {
+      ball.x = 416;
+      ball.y = 590;
+      ball.vx = 0;
+      ball.vy = 0;
+      ball.inLane = true;
+    }
+
+    function launchBall() {
+      if (gameOver) {
+        score = 0;
+        ballsLeft = 3;
+        gameOver = false;
+        scoreEl.textContent = score;
+        ballsEl.textContent = ballsLeft;
+        resetBall();
+        return;
+      }
+      if (ball.inLane && ball.y > 540) {
+        ball.vy = -(11.2 + Math.random() * 1.4);
+        ball.vx = -0.35;
+      }
+    }
+
+    function addScore(pts) {
+      score += pts;
+      scoreEl.textContent = score;
+    }
+
+    function collideSegment(x1, y1, x2, y2, bounce, extraVx, extraVy) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      const lenSq = dx * dx + dy * dy;
+      const t = Math.max(0, Math.min(1, ((ball.x - x1) * dx + (ball.y - y1) * dy) / lenSq));
+      const cx = x1 + t * dx;
+      const cy = y1 + t * dy;
+      const nxRaw = ball.x - cx;
+      const nyRaw = ball.y - cy;
+      const dist = Math.hypot(nxRaw, nyRaw);
+      if (dist < ball.r && dist > 0.0001) {
+        const nx = nxRaw / dist;
+        const ny = nyRaw / dist;
+        ball.x = cx + nx * ball.r;
+        ball.y = cy + ny * ball.r;
+        const rvx = ball.vx - extraVx;
+        const rvy = ball.vy - extraVy;
+        const vn = rvx * nx + rvy * ny;
+        if (vn < 0) {
+          ball.vx -= (1 + bounce) * vn * nx;
+          ball.vy -= (1 + bounce) * vn * ny;
+          ball.vx += extraVx * 0.45;
+          ball.vy += extraVy * 0.45;
+        }
+      }
+    }
+
+    function updateFlipper(f, pressed) {
+      f.prevAngle = f.angle;
+      const target = pressed ? f.active : f.rest;
+      const speed = pressed ? 0.34 : 0.2;
+      const diff = target - f.angle;
+      if (Math.abs(diff) <= speed) f.angle = target;
+      else f.angle += Math.sign(diff) * speed;
+    }
+
+    function step() {
+      for (let s = 0; s < SUBSTEPS; s++) {
+        updateFlipper(leftFlipper, leftPressed);
+        updateFlipper(rightFlipper, rightPressed);
+
+        ball.vy += GRAVITY / SUBSTEPS;
+        const spd = Math.hypot(ball.vx, ball.vy);
+        if (spd > MAX_SPEED) {
+          ball.vx = (ball.vx / spd) * MAX_SPEED;
+          ball.vy = (ball.vy / spd) * MAX_SPEED;
+        }
+
+        ball.x += ball.vx / SUBSTEPS;
+        ball.y += ball.vy / SUBSTEPS;
+
+        if (ball.x < LANE_X - ball.r) ball.inLane = false;
+
+        if (ball.x < 18 + ball.r) {
+          ball.x = 18 + ball.r;
+          ball.vx = Math.abs(ball.vx) * 0.85;
+        }
+        if (ball.x > W - 12 - ball.r) {
+          ball.x = W - 12 - ball.r;
+          ball.vx = -Math.abs(ball.vx) * 0.85;
+        }
+        if (ball.y < 18 + ball.r) {
+          ball.y = 18 + ball.r;
+          ball.vy = Math.abs(ball.vy) * 0.85;
+          if (ball.inLane) ball.vx -= 1.8;
+        }
+        if (ball.inLane && ball.y > 610) {
+          ball.y = 610;
+          ball.vy = 0;
+        }
+
+        for (const w of walls) {
+          collideSegment(w.x1, w.y1, w.x2, w.y2, 0.78, 0, 0);
+        }
+
+        for (const f of [leftFlipper, rightFlipper]) {
+          const ex = f.px + Math.cos(f.angle) * f.len;
+          const ey = f.py + Math.sin(f.angle) * f.len;
+          const omega = (f.angle - f.prevAngle) * SUBSTEPS;
+          const midX = (f.px + ex) * 0.5 - f.px;
+          const midY = (f.py + ey) * 0.5 - f.py;
+          const tipVx = -omega * midY * 0.48;
+          const tipVy = omega * midX * 0.48;
+          collideSegment(f.px, f.py, ex, ey, 0.65, tipVx, tipVy);
+        }
+
+        for (const b of bumpers) {
+          const dx = ball.x - b.x;
+          const dy = ball.y - b.y;
+          const dist = Math.hypot(dx, dy);
+          const minDist = ball.r + b.r;
+          if (dist < minDist && dist > 0.0001) {
+            const nx = dx / dist;
+            const ny = dy / dist;
+            ball.x = b.x + nx * minDist;
+            ball.y = b.y + ny * minDist;
+            const boost = Math.max(7.2, Math.hypot(ball.vx, ball.vy) * 1.12);
+            ball.vx = nx * boost;
+            ball.vy = ny * boost;
+            b.flash = 10;
+            addScore(b.pts);
+          }
+        }
+      }
+
+      for (const b of bumpers) {
+        if (b.flash > 0) b.flash--;
+      }
+
+      if (!ball.inLane && ball.y > H + 18) {
+        ballsLeft--;
+        ballsEl.textContent = ballsLeft;
+        if (ballsLeft <= 0) {
+          gameOver = true;
+          resetBall();
+        } else {
+          resetBall();
+        }
+      }
+    }
+
+    function drawFlipper(f) {
+      const ex = f.px + Math.cos(f.angle) * f.len;
+      const ey = f.py + Math.sin(f.angle) * f.len;
+      ctx.strokeStyle = "#eef2ff";
+      ctx.lineWidth = f.r * 2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(f.px, f.py);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      ctx.fillStyle = "#ff4d8d";
+      ctx.beginPath();
+      ctx.arc(f.px, f.py, 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      ctx.strokeStyle = "#5c6bc0";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(18, 18, W - 30, H - 18);
+
+      ctx.strokeStyle = "#8c9eff";
+      ctx.lineWidth = 4;
+      for (const w of walls) {
+        ctx.beginPath();
+        ctx.moveTo(w.x1, w.y1);
+        ctx.lineTo(w.x2, w.y2);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = "#ff85b3";
+      ctx.fillRect(402, 620, 26, 28);
+
+      for (const b of bumpers) {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fillStyle = b.flash > 0 ? "#ffffff" : b.color;
+        ctx.fill();
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#0d1021";
+        ctx.stroke();
+      }
+
+      drawFlipper(leftFlipper);
+      drawFlipper(rightFlipper);
+
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#94a3b8";
+      ctx.stroke();
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(13, 16, 33, 0.78)";
+        ctx.fillRect(40, 260, 320, 120);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 24px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("GAME OVER", 200, 308);
+        ctx.font = "14px Arial";
+        ctx.fillText("Klik SCHIET (Enter) om opnieuw te spelen", 200, 342);
+      }
+    }
+
+    function loop() {
+      step();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function bindHold(el, setState) {
+      el.addEventListener("pointerdown", (e) => { e.preventDefault(); setState(true); });
+      el.addEventListener("pointerup", () => setState(false));
+      el.addEventListener("pointerleave", () => setState(false));
+      el.addEventListener("pointercancel", () => setState(false));
+    }
+
+    bindHold(document.getElementById("btnLeft"), (v) => { leftPressed = v; });
+    bindHold(document.getElementById("btnRight"), (v) => { rightPressed = v; });
+    document.getElementById("btnLaunch").addEventListener("click", launchBall);
+
+    canvas.addEventListener("pointerdown", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      if (ball.inLane && x > LANE_X - 20) launchBall();
+      else if (x < rect.width * 0.5) leftPressed = true;
+      else rightPressed = true;
+    });
+    window.addEventListener("pointerup", () => {
+      leftPressed = false;
+      rightPressed = false;
+    });
+
+    window.addEventListener("keydown", (e) => {
+      const k = e.key.toLowerCase();
+      if (k === "z") leftPressed = true;
+      if (k === "m" || k === "/") rightPressed = true;
+      if (k === "enter") launchBall();
+    });
+    window.addEventListener("keyup", (e) => {
+      const k = e.key.toLowerCase();
+      if (k === "z") leftPressed = false;
+      if (k === "m" || k === "/") rightPressed = false;
+    });
+
+    loop();
+  </script>
+</body>
+</html>
