@@ -111,8 +111,8 @@
     const W = canvas.width;
     const H = canvas.height;
     const LANE_X = 392;
-    const GRAVITY = 0.24;
-    const MAX_SPEED = 14;
+    const GRAVITY = 0.22;
+    const MAX_SPEED = 22;
     const SUBSTEPS = 6;
 
     let score = 0;
@@ -134,8 +134,7 @@
     const walls = [
       { x1: LANE_X, y1: 125, x2: LANE_X, y2: H },
       { x1: 18, y1: 500, x2: 122, y2: 562 },
-      { x1: LANE_X, y1: 500, x2: 278, y2: 562 },
-      { x1: 350, y1: 18, x2: W - 12, y2: 78 }
+      { x1: LANE_X, y1: 500, x2: 278, y2: 562 }
     ];
 
     const leftFlipper = {
@@ -166,9 +165,9 @@
         resetBall();
         return;
       }
-      if (ball.inLane && ball.y > 540) {
-        ball.vy = -(11.2 + Math.random() * 1.4);
-        ball.vx = -0.35;
+      if (ball.inLane && ball.y > 520) {
+        ball.vy = -(18.5 + Math.random() * 1.7);
+        ball.vx = 0;
       }
     }
 
@@ -228,7 +227,18 @@
         ball.x += ball.vx / SUBSTEPS;
         ball.y += ball.vy / SUBSTEPS;
 
-        if (ball.x < LANE_X - ball.r) ball.inLane = false;
+        if (ball.inLane && ball.y < 110 && ball.vy < 0) {
+          ball.vx = Math.min(ball.vx, -6.5);
+        }
+
+        if (ball.x < LANE_X - ball.r) {
+          ball.inLane = false;
+        }
+
+        if (!ball.inLane && ball.x > LANE_X - ball.r) {
+          ball.x = LANE_X - ball.r;
+          ball.vx = -Math.abs(ball.vx) * 0.85;
+        }
 
         if (ball.x < 18 + ball.r) {
           ball.x = 18 + ball.r;
@@ -240,8 +250,10 @@
         }
         if (ball.y < 18 + ball.r) {
           ball.y = 18 + ball.r;
-          ball.vy = Math.abs(ball.vy) * 0.85;
-          if (ball.inLane) ball.vx -= 1.8;
+          ball.vy = Math.abs(ball.vy) * 0.65;
+          if (ball.inLane) {
+            ball.vx = -7.2;
+          }
         }
         if (ball.inLane && ball.y > 610) {
           ball.y = 610;
@@ -412,3 +424,4 @@
   </script>
 </body>
 </html>
+
